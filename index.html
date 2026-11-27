@@ -43,11 +43,11 @@ button:active{transform:translateY(1px)}
 .list-head h2{margin:0}
 .category-list{display:grid;gap:10px;margin-top:16px}
 .category-group{border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.category-group summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;font-weight:750;background:#fafaff}
-.category-group summary::-webkit-details-marker{display:none}
-.category-group summary:after{content:"＋";color:var(--purple);font-size:1.2rem}
-.category-group[open] summary:after{content:"−"}
-.category-group summary span:last-child{font-size:.85rem;color:var(--muted);font-weight:500}
+.category-heading{display:flex;gap:8px;padding:8px;background:#fafaff;align-items:center}
+.category-toggle{flex:1;text-align:left;background:transparent;color:var(--ink);padding:6px 8px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.category-toggle:before{content:"＋";color:var(--purple);font-size:1.2rem}
+.category-toggle[aria-expanded="true"]:before{content:"−"}
+.category-toggle span:last-child{font-size:.85rem;color:var(--muted);font-weight:500}
 .category-words{padding:0 16px 8px}
 .word-row{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
 .word-pair{min-width:0}
@@ -141,6 +141,14 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
     <label for="quiz-category">Ucz się z kategorii</label>
     <select id="quiz-category"></select>
   </div>
+  <div style="max-width:360px;margin-bottom:14px">
+    <label for="practice-count">Ile razy poprawnie odpowiedzieć na słówko?</label>
+    <select id="practice-count">
+      <option value="1">1 raz</option>
+      <option value="2">2 razy</option>
+      <option value="3">3 razy</option>
+    </select>
+  </div>
   <div id="quiz-stats" class="stats"></div>
   <div id="quiz-card" class="card" aria-live="polite"></div>
   <div id="quiz-actions" class="actions"></div>
@@ -177,6 +185,10 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
   const count = document.querySelector("#list-count");
   const filter = document.querySelector("#quiz-category");
   const repeatButton = document.querySelector("#repeat-button");
+  const practiceCount = document.querySelector("#practice-count");
+  const PRACTICE_COUNT_KEY = "learnis-practice-count-v1";
+  let requiredCorrect = Math.max(1, Math.min(3, Number(localStorage.getItem(PRACTICE_COUNT_KEY)) || 3));
+  practiceCount.value = String(requiredCorrect);
 
   let words = [];
   let currentId = null;
@@ -256,7 +268,7 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
   }
 
   function activeWords() {
-    return selectedWords().filter(word => word.streak < 3);
+    return selectedWords().filter(word => word.streak < requiredCorrect);
   }
 
   function chooseWord() {
@@ -290,7 +302,7 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
 
     let word = words.find(item =>
       item.id === currentId &&
-      item.streak < 3 &&
+      item.streak < requiredCorrect &&
       (filter.value === "Wszystkie" || item.category === filter.value)
     );
 
@@ -300,7 +312,7 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
 
     if (!word) {
       card.innerHTML = pool.length
-        ? '<div><div class="eyebrow">Gotowe!</div><div class="word success">Wszystkie słówka opanowane 🎉</div><div class="progress">Kliknij „Jeszcze raz”, aby wrócić do powtórek.</div></div>'
+        ? '<div><div class="eyebrow">Gotowe!</div><div class="word success">Wszystkie słówka opanowane 🎉</div><div class="progress">Kliknij „Jeszcze raz”, aby wyzerować postęp i zacząć od początku.</div></div>'
         : '<div><div class="eyebrow">Zacznij tutaj</div><div class="word">Brak słówek w tej kategorii</div><div class="progress">Dodaj słówka albo wybierz inną kategorię.</div></div>';
       return;
     }
@@ -317,7 +329,7 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
     card.querySelector(".eyebrow").textContent =
       `Przetłumacz na angielski · ${word.category}`;
     card.querySelector(".word").textContent = word.pl;
-    card.querySelector(".progress").textContent = `Umiem: ${word.streak}/3`;
+    card.querySelector(".progress").textContent = `Umiem: ${word.streak}/${requiredCorrect}`;
 
     const answer = card.querySelector(".answer");
     answer.textContent = word.en;
@@ -352,7 +364,7 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
     if (!word) return;
 
     lastId = word.id;
-    word.streak = know ? Math.min(3, word.streak + 1) : 0;
+    word.streak = know ? Math.min(requiredCorrect, word.streak + 1) : 0;
     currentId = null;
     revealed = false;
     save();
@@ -360,14 +372,7 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
   }
 
   function resetMastered() {
-    words.forEach(word => {
-      if (
-        word.streak === 3 &&
-        (filter.value === "Wszystkie" || word.category === filter.value)
-      ) {
-        word.streak = 0;
-      }
-    });
+    words.forEach(word => { word.streak = 0; });
 
     lastId = null;
     currentId = null;
@@ -381,14 +386,8 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
   function renderList() {
     count.textContent = `(${words.length})`;
 
-    const selected = filter.value;
-    const mastered = words.filter(word =>
-      word.streak === 3 &&
-      (selected === "Wszystkie" || word.category === selected)
-    ).length;
-
-    repeatButton.hidden = mastered === 0;
-    repeatButton.textContent = `Jeszcze raz (${mastered})`;
+    repeatButton.hidden = words.length === 0;
+    repeatButton.textContent = "Jeszcze raz";
     list.replaceChildren();
 
     if (words.length === 0) {
@@ -400,10 +399,15 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
     }
 
     categories().forEach(category => {
-      const group = document.createElement("details");
+      const group = document.createElement("div");
       group.className = "category-group";
 
-      const summary = document.createElement("summary");
+      const heading = document.createElement("div");
+      heading.className = "category-heading";
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "category-toggle";
+      toggle.setAttribute("aria-expanded", "false");
       const title = document.createElement("span");
       title.textContent = category;
 
@@ -412,11 +416,34 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
       amount.textContent =
         `${categoryWords.length} ${categoryWords.length === 1 ? "słówko" : "słówek"}`;
 
-      summary.append(title, amount);
-      group.appendChild(summary);
+      toggle.append(title, amount);
+      heading.appendChild(toggle);
+
+      const deleteCategory = document.createElement("button");
+      deleteCategory.type = "button";
+      deleteCategory.className = "danger small";
+      deleteCategory.textContent = "Usuń dział";
+      deleteCategory.setAttribute("aria-label", `Usuń kategorię ${category} i wszystkie jej słówka`);
+      deleteCategory.onclick = () => {
+        if (!window.confirm(`Usunąć kategorię „${category}” wraz ze wszystkimi słówkami?`)) return;
+        const removedIds = new Set(categoryWords.map(word => word.id));
+        words = words.filter(word => word.category !== category);
+        if (removedIds.has(currentId)) currentId = null;
+        if (removedIds.has(lastId)) lastId = null;
+        revealed = false;
+        save();
+        render();
+      };
+      heading.appendChild(deleteCategory);
+      group.appendChild(heading);
 
       const body = document.createElement("div");
       body.className = "category-words";
+      body.hidden = true;
+      toggle.onclick = () => {
+        body.hidden = !body.hidden;
+        toggle.setAttribute("aria-expanded", String(!body.hidden));
+      };
 
       categoryWords.forEach(word => {
         const row = document.createElement("div");
@@ -433,10 +460,10 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
 
         const progress = document.createElement("span");
         progress.className =
-          "row-meta" + (word.streak === 3 ? " success" : "");
-        progress.textContent = word.streak === 3
+          "row-meta" + (word.streak >= requiredCorrect ? " success" : "");
+        progress.textContent = word.streak >= requiredCorrect
           ? "Opanowane ✓"
-          : `${word.streak}/3 razy „Umiem”`;
+          : `${word.streak}/${requiredCorrect} razy „Umiem”`;
 
         pair.append(english, polish, progress);
 
@@ -714,6 +741,15 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
     .addEventListener("click", showPreview);
 
   filter.addEventListener("change", () => {
+    currentId = null;
+    lastId = null;
+    revealed = false;
+    render();
+  });
+
+  practiceCount.addEventListener("change", () => {
+    requiredCorrect = Math.max(1, Math.min(3, Number(practiceCount.value) || 3));
+    localStorage.setItem(PRACTICE_COUNT_KEY, String(requiredCorrect));
     currentId = null;
     lastId = null;
     revealed = false;
