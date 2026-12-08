@@ -49,6 +49,8 @@ button:active{transform:translateY(1px)}
 .category-toggle[aria-expanded="true"]:before{content:"−"}
 .category-toggle span:last-child{font-size:.85rem;color:var(--muted);font-weight:500}
 .category-words{padding:0 16px 8px}
+.study-modes{display:flex;gap:8px;flex-wrap:wrap;margin:-2px 0 14px}
+.study-modes button[aria-pressed="true"]{background:var(--purple);color:#fff}
 .word-row{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
 .word-pair{min-width:0}
 .word-pair strong{display:block;overflow-wrap:anywhere}
@@ -149,6 +151,10 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
       <option value="3">3 razy</option>
     </select>
   </div>
+  <div class="study-modes" role="group" aria-label="Wybierz słówka do nauki">
+    <button id="all-words-mode" class="primary" type="button" aria-pressed="true">Wszystkie słówka</button>
+    <button id="hard-words-mode" class="subtle" type="button" aria-pressed="false">Trudne (0)</button>
+  </div>
   <div id="quiz-stats" class="stats"></div>
   <div id="quiz-card" class="card" aria-live="polite"></div>
   <div id="quiz-actions" class="actions"></div>
@@ -186,6 +192,8 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
   const filter = document.querySelector("#quiz-category");
   const repeatButton = document.querySelector("#repeat-button");
   const practiceCount = document.querySelector("#practice-count");
+  const allWordsMode = document.querySelector("#all-words-mode");
+  const hardWordsMode = document.querySelector("#hard-words-mode");
   const PRACTICE_COUNT_KEY = "learnis-practice-count-v1";
   let requiredCorrect = Math.max(1, Math.min(3, Number(localStorage.getItem(PRACTICE_COUNT_KEY)) || 3));
   practiceCount.value = String(requiredCorrect);
@@ -194,6 +202,7 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
   let currentId = null;
   let lastId = null;
   let revealed = false;
+  let hardOnly = false;
   let previewRows = [];
 
   try {
@@ -209,7 +218,8 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
           en: word.en,
           pl: word.pl,
           category: (word.category || "Ogólne").trim(),
-          streak: Math.max(0, Math.min(3, Number(word.streak) || 0))
+          streak: Math.max(0, Math.min(3, Number(word.streak) || 0)),
+          misses: Math.max(0, Number(word.misses) || 0)
         }));
     }
   } catch {
@@ -262,9 +272,25 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
   }
 
   function selectedWords() {
-    return filter.value === "Wszystkie"
+    const categoryWords = filter.value === "Wszystkie"
       ? words
       : words.filter(word => word.category === filter.value);
+    return hardOnly
+      ? categoryWords.filter(word => word.misses >= 2)
+      : categoryWords;
+  }
+
+  function updateStudyModeButtons() {
+    const categoryWords = filter.value === "Wszystkie"
+      ? words
+      : words.filter(word => word.category === filter.value);
+    const hardCount = categoryWords.filter(word => word.misses >= 2).length;
+
+    hardWordsMode.textContent = `Trudne (${hardCount})`;
+    allWordsMode.setAttribute("aria-pressed", String(!hardOnly));
+    hardWordsMode.setAttribute("aria-pressed", String(hardOnly));
+    allWordsMode.className = hardOnly ? "subtle" : "primary";
+    hardWordsMode.className = hardOnly ? "primary" : "subtle";
   }
 
   function activeWords() {
@@ -285,6 +311,7 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
 
   function render() {
     updateCategoryMenus();
+    updateStudyModeButtons();
     renderList();
 
     const pool = selectedWords();
@@ -313,7 +340,9 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
     if (!word) {
       card.innerHTML = pool.length
         ? '<div><div class="eyebrow">Gotowe!</div><div class="word success">Wszystkie słówka opanowane 🎉</div><div class="progress">Kliknij „Jeszcze raz”, aby wyzerować postęp i zacząć od początku.</div></div>'
-        : '<div><div class="eyebrow">Zacznij tutaj</div><div class="word">Brak słówek w tej kategorii</div><div class="progress">Dodaj słówka albo wybierz inną kategorię.</div></div>';
+        : hardOnly
+          ? '<div><div class="eyebrow">Trudne słówka</div><div class="word">Nie ma tu jeszcze trudnych słówek</div><div class="progress">Słówko trafi tutaj po dwóch kliknięciach „Nie umiem” w tej kategorii.</div></div>'
+          : '<div><div class="eyebrow">Zacznij tutaj</div><div class="word">Brak słówek w tej kategorii</div><div class="progress">Dodaj słówka albo wybierz inną kategorię.</div></div>';
       return;
     }
 
@@ -364,7 +393,12 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
     if (!word) return;
 
     lastId = word.id;
-    word.streak = know ? Math.min(requiredCorrect, word.streak + 1) : 0;
+    if (know) {
+      word.streak = Math.min(requiredCorrect, word.streak + 1);
+    } else {
+      word.streak = 0;
+      word.misses = (word.misses || 0) + 1;
+    }
     currentId = null;
     revealed = false;
     save();
@@ -382,6 +416,22 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
   }
 
   repeatButton.addEventListener("click", resetMastered);
+
+  allWordsMode.addEventListener("click", () => {
+    hardOnly = false;
+    currentId = null;
+    lastId = null;
+    revealed = false;
+    render();
+  });
+
+  hardWordsMode.addEventListener("click", () => {
+    hardOnly = true;
+    currentId = null;
+    lastId = null;
+    revealed = false;
+    render();
+  });
 
   function renderList() {
     count.textContent = `(${words.length})`;
@@ -465,7 +515,11 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
           ? "Opanowane ✓"
           : `${word.streak}/${requiredCorrect} razy „Umiem”`;
 
-        pair.append(english, polish, progress);
+        const misses = document.createElement("span");
+        misses.className = "row-meta";
+        misses.textContent = `Nie umiem: ${word.misses || 0} razy`;
+
+        pair.append(english, polish, progress, misses);
 
         const remove = document.createElement("button");
         remove.type = "button";
@@ -717,7 +771,8 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
         en,
         pl,
         category,
-        streak: 0
+        streak: 0,
+        misses: 0
       });
 
       added++;
@@ -778,7 +833,8 @@ footer{font-size:.82rem;color:var(--muted);text-align:center;margin-top:20px}
       en,
       pl,
       category,
-      streak: 0
+      streak: 0,
+      misses: 0
     });
 
     message.textContent = "Dodano słówko.";
